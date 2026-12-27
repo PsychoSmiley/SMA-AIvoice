@@ -1,0 +1,3 @@
+[submodule "vendor/BepInEx"]
+	path = BepInEx/source/vendor/BepInEx
+	url = https://github.com/BepInEx/BepInEx.git

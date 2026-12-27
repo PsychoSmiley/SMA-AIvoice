@@ -1,0 +1,8 @@
+* -text
+.gitattributes export-ignore
+/.gitignore export-ignore
+/.gitmodules export-ignore
+/README.md export-ignore
+/BepInEx/source export-ignore
+/BepInEx/plugins/StudioVoice/lib/*.txt -whitespace
+/BepInEx/plugins/StudioVoice/WebRTC/*.md -whitespace

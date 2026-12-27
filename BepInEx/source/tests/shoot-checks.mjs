@@ -1,0 +1,126 @@
+import assert from "node:assert/strict"
+import {Shoot,observed,introduction} from "../../plugins/StudioVoice/shoot.mjs"
+import {Conversation,config} from "../../plugins/StudioVoice/conversation.mjs"
+import {request,review} from "../../plugins/StudioVoice/director.mjs"
+let scene={id:"test",name:"Rae",age:31,mono:true,guided:true,strict:true,yaw:0,pitch:0,face:true,shoes:true,top:true,heading:90,position:[0,0],pose:"dePieRigida",
+  actions:["lookRight","removeShoes","putOnTop","peace","turnLeft","wave","stepForward","approach","stop"],
+  choices:{lookRight:"Turn head right",removeShoes:"Remove shoes",turnLeft:"Rotate left",approach:"Come closer"}}
+const moves=[],messages=[]
+const c={scene:()=>scene,last:0,apply:async action=>{moves.push(action);return "Accepted"},live:()=>true,append:(m)=>messages.push(m)}
+const s=new Shoot(c)
+assert.match(introduction(scene,s.brief),/Alex, Rae's photographer/)
+assert.doesNotMatch(introduction(scene,s.brief),/\$/)
+assert.equal(s.brief.fee,undefined)
+assert.equal(s.brief.action,"lookRight")
+assert.equal(s.quick("Yes. I can do that."),"agree")
+assert.equal(s.quick("No thank you."),"pass")
+assert.equal(s.quick("yes, but no photos"),null)
+assert.equal(s.quick("how about $120?"),120)
+await s.handle(120,"1")
+assert.equal(s.brief.fee,120)
+assert.equal(moves.length,0)
+await s.handle("agree","2")
+assert.equal(moves[0],"lookRight")
+const now=Date.now()
+s.frame=now;s.tick(now)
+assert.equal(s.earnings,0)
+scene.yaw=20;scene.face=false;s.tick(now+200)
+assert.equal(s.status,"moving")
+scene.face=true;s.frame=now+400;s.tick(now+400)
+s.frame=now+1100;s.tick(now+1100)
+assert.equal(s.status,"review")
+s.hear("I can't see the angle.")
+assert.equal(s.earnings,0)
+s.hear(" That's the shot. Lovely profile line.");s.hear("That's the shot.")
+assert.equal(s.earnings,120)
+s.tick(now+15000)
+assert.notEqual(s.brief.action,"lookRight")
+const declined=s.brief.action
+await s.handle("pass","3")
+assert.equal(s.earnings,120);assert(s.declined.has(declined))
+assert.equal(moves.length,1)
+s.stop();s.tick(now+60000)
+assert.equal(s.offer,null)
+assert(observed("stepForward",{position:[1,0]},scene))
+assert(!observed("stepLeft",{position:[1,0]},scene))
+assert(observed("removeShoes",{shoes:false},scene))
+assert.equal(config(scene).audio.output.voice,"meridian")
+assert.equal(config({...scene,guided:false}).audio.output.voice,"marin")
+assert(config(scene).input[0].content[0].text.includes("Rae"))
+const r={status:"completed",value:JSON.stringify({action:"removeShoes",followUp:"lookRight",requireShoes:false,hint:"turn"})}
+assert.equal(review(r,scene).followUp,"lookRight")
+assert.equal(review(r,{...scene,actions:["lookRight"]}).action,"none")
+assert.equal(request(scene,"","hi").store,false)
+const old=new Conversation(()=>scene,{},async()=>{})
+scene={...scene,id:"replacement"}
+assert(!old.live())
+// Replay the timing of the fragment that used to split an accepted offer.
+const pause=ms=>new Promise(r=>setTimeout(r,ms))
+const responses=[],inputs=[]
+const testScene={...scene,line:null,actions:["lookLeft","stop"]}
+const live=new Conversation(()=>testScene,{respond:async req=>{
+  responses.push(req)
+  return {status:"incomplete",stats:{}}
+}},async action=>{inputs.push(action);return "Accepted"})
+const fragment=delta=>live.event({type:"session.input_transcript.delta",delta})
+fragment(" Yes");await pause(674);fragment(", I");await pause(84);fragment(" can do")
+await pause(469);fragment(" that");fragment(" ")
+await pause(500);await live.direct("accept")
+assert.deepEqual(inputs,["lookLeft"])
+assert.equal(responses.length,0)
+assert.equal(live.shoot.status,"moving")
+await live.direct("same")
+assert.deepEqual(inputs,["lookLeft"])
+const directions={...scene,actions:["lookLeft","turnLeft","stepLeft","sitOnGround","kneel","removeTop","stop"],yaw:0}
+const zero=new Shoot({...c,scene:()=>directions})
+assert.equal(zero.quick("Let's do something more spicy."),"bold")
+assert.equal(zero.quick("Convince me."),"counter")
+assert.equal(zero.quick("Only if you pay me."),"counter")
+assert.equal(zero.quick("No, I want to do it."),null)
+assert.equal(zero.quick("Don't do anything spicy."),null)
+assert.equal(zero.quick("Pass."),"pass")
+assert.equal(zero.quick("No."),"decline")
+await zero.handle("decline")
+zero.tick(Date.now()+8000)
+assert.equal(zero.brief.action,"kneel")
+assert.equal(zero.brief.fee,165)
+assert(zero.declined.has("lookLeft"))
+zero.completed=6;zero.earnings=1000;zero.offerNext()
+assert(zero.brief)
+assert.equal(zero.brief.fee,undefined)
+assert.equal(zero.earnings,1000)
+const check=new Conversation(()=>directions,{respond:async()=>{throw Error("unexpected model call")}},async k=>inputs.push(k))
+const speak=async text=>{
+  check.current=text;check.speech=Date.now()-2000;check.generation++
+  await check.direct("test")
+}
+await speak("Let's do something more spicy.")
+assert.equal(check.shoot.brief.action,"kneel")
+await speak("Only if I’m naked.")
+assert.equal(check.shoot.status,"choice")
+assert.equal(check.shoot.brief,null)
+await speak("No, I want to do it.")
+await speak("one of my clothes")
+assert.equal(check.shoot.brief,null)
+assert.deepEqual(inputs,["lookLeft"])
+const blocked=new Shoot({...c,scene:()=>directions})
+blocked.offer={key:"turnLeft",text:"left turn",fee:0,base:{...directions}}
+directions.actions=directions.actions.filter(k=>k!=="turnLeft")
+await blocked.handle("agree")
+assert.equal(blocked.status,"waiting")
+directions.actions.push("turnLeft")
+blocked.tick(Date.now()+1316)
+assert.equal(blocked.status,"moving")
+assert.equal(moves.at(-1),"turnLeft")
+const step=new Shoot({...c,scene:()=>directions})
+step.offer={key:"stepLeft",fee:0,base:{...directions}}
+step.hear("That's the shot.")
+assert.equal(step.completed,0)
+assert(step.offer.early)
+step.offer.verify=Date.now();step.offer.words="";step.status="review"
+step.hear("That's a kee");step.hear("per. Nice.")
+assert.equal(step.completed,1)
+assert.equal(step.earnings,0)
+step.hear("Got the shot.")
+assert.equal(step.completed,1)
+console.log("Passed pricing, counteroffer, decline, role, camera, physical movement, stale guest and payment checks.")

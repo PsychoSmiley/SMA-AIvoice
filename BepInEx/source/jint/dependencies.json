@@ -1,0 +1,26 @@
+[
+    {
+        "package":  "Jint",
+        "version":  "4.19.0",
+        "license":  "BSD-2-Clause",
+        "asset":  "lib/netstandard2.1/Jint.dll",
+        "nugetSha256":  "E39EB4E44200B5F80D0B5F758FCCA30EE652AD3A6651B37AF255C3A06164AA70",
+        "dllSha256":  "1C6ED95B84D55392801377517D659AA0ECA98923A978E0A08FDE02142744A305"
+    },
+    {
+        "package":  "Acornima",
+        "version":  "1.9.3",
+        "license":  "BSD-3-Clause",
+        "asset":  "lib/netstandard2.1/Acornima.dll",
+        "nugetSha256":  "905057D84C6E30C5D52C461E5563C17E2B9CE303390686020730891AFA108C36",
+        "dllSha256":  "84120C568B066458887F1D5D2D86814533854EF4DDD9C3D6FE0998ECBCDFEAE7"
+    },
+    {
+        "package":  "System.Runtime.CompilerServices.Unsafe",
+        "version":  "6.0.0",
+        "license":  "MIT",
+        "asset":  "lib/netstandard2.0/System.Runtime.CompilerServices.Unsafe.dll",
+        "nugetSha256":  "6C41B53E70E9EEE298CFF3A02CE5ACDD15B04125589BE0273F0566026720A762",
+        "dllSha256":  "01748200F2400C742AA689F1F5101BD6298EFDFD92C00C18F4FA473847235BA9"
+    }
+]
