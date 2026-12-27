@@ -13,6 +13,77 @@ internal sealed partial class StudioPanel {
     JArray jobs=new();
     bool Ready=>room.Sandbox&&!room.Busy&&Command==null&&Current?.Present==true;
     bool InOffice=>Ready&&!room.Story.InJob;
+    static readonly string[] routes={"studio","story","hospital","spa","photoshoot","director","manual"};
+    static readonly string[] modeNames={"Sandbox","Story","Hospital","Spa","Photoshoot","Alex directs","You direct"};
+    static readonly string[] offices={"Back alley","Basic","Bright","Spacious","Executive"};
+    int startMode,startLevel=1,startOffice=Locations.Office;
+    public void RefreshEntry(){
+        startLevel=room.PreferredLevel(routes[startMode]);
+        startOffice=Locations.Office;
+        sandboxPage=0;
+    }
+    string sessionOp,entryGuest,entryActor;
+    bool fromMenu;
+    void SessionButton(string op){
+        if(sessionOp!=null)return;
+        // Opening F9 can bind a fresh Actor wrapper to the same campaign guest.
+        fromMenu=room.AtMenu;entryGuest=guest;entryActor=room.Guest;
+        sessionOp=op;notice=null;
+    }
+    public bool ChangeSession(){
+        if(sessionOp==null)return false;
+        var op=sessionOp;sessionOp=null;
+        if(!Open||fromMenu!=room.AtMenu||entryActor!=room.Guest||!room.CanChangeSession){
+            notice="The scene changed. Wait for loading to finish.";return false;
+        }
+        try{
+            if(op=="exit"){
+                if(room.Sandbox&&room.ReturnToMenu())return true;
+            }else if(!room.Sandbox){
+                if(entryGuest==null&&Current?.Present==true){
+                    room.KeepModel(Current);
+                    guest=entryGuest=room.Guest;
+                }
+                if(room.Enter(entryGuest,routes[startMode],startLevel,startOffice))return true;
+            }
+            notice="Couldn't change scenes. Try again when the game is ready.";
+        }catch(Exception e){
+            notice="Couldn't start this session. Check the saved model.";
+            Debug.LogWarning("StudioVoice scene switch "+e.GetType().Name);
+        }
+        return false;
+    }
+    void StartOptions(){
+        int previous=startMode;
+        if(Press(24,213,51,"<"))startMode=(startMode+routes.Length-1)%routes.Length;
+        if(Press(483,213,51,">"))startMode=(startMode+1)%routes.Length;
+        string route=routes[startMode];
+        Text(88,213,385,modeNames[startMode],Color.white);
+        int count=JobCatalog.LevelCount(route);
+        if(count>0){
+            if(previous!=startMode)startLevel=room.PreferredLevel(route);
+            startLevel=Mathf.Clamp(startLevel,1,count);
+            if(Press(24,258,51,"<",false,count>1))startLevel=startLevel==1?count:startLevel-1;
+            if(Press(483,258,51,">",false,count>1))startLevel=startLevel%count+1;
+            Text(88,258,385,$"Level {startLevel} of {count}",Accent);
+        }else{
+            if(Press(24,258,51,"<"))startOffice=(startOffice+offices.Length-1)%offices.Length;
+            if(Press(483,258,51,">"))startOffice=(startOffice+1)%offices.Length;
+            Text(88,258,385,"Office  ·  "+offices[startOffice],Accent);
+        }
+        bool current=Current?.Present==true;
+        if(current&&Press(24,305,510,"Save current model")){
+            try{room.KeepModel(Current);guest=room.Guest;notice="Local model saved.";}
+            catch(Exception){notice="Wait for the model to finish loading.";}
+        }
+        bool menu=room.AtMenu;
+        var warning=menu?"Campaign saves pause in sandbox. Return to the main menu to resume regular play.":
+            "This leaves the campaign without saving. Unsaved progress will be lost.";
+        if(guest==null&&!current)warning="Open F9 during an interview to save your first model.";
+        Text(24,344,510,warning,menu?Soft:Alert,67);
+        string launch=menu?"Enter sandbox":guest==null?"Save model and leave campaign":"Leave campaign and enter sandbox";
+        if(Press(24,424,510,launch,true,room.CanChangeSession&&(guest!=null||current)))SessionButton("enter");
+    }
     string PlayerRole=>room.Story.Native?"Story":room.Guided?"Alex directs":room.Lead?"She leads":"You direct";
     void Request(string op){Command=op;commandOwner=Current?.Id;notice=null;}
     public bool AcceptCommand(Actor actor){
@@ -40,14 +111,10 @@ internal sealed partial class StudioPanel {
         if(Press(24,166,51,"<",false,ids.Length>1))selected=(selected+ids.Length-1)%ids.Length;
         if(Press(483,166,51,">",false,ids.Length>1))selected=(selected+1)%ids.Length;
         guest=ids.Length>0?ids[selected]:null;
-        Text(88,168,385,guest==null?"No saved models":room.Guests[guest]+"   ·   "+(selected+1)+" / "+ids.Length+
+        Text(88,168,385,guest==null?Current?.Name??"No saved models":room.Guests[guest]+"   ·   "+(selected+1)+" / "+ids.Length+
             (guest==room.Favorite?"   ·   Favorite":""),Color.white);
         if(!active){
-            if(Press(24,218,510,"Save current model",false,Current?.Present==true)){
-                try{room.KeepModel(Current);guest=room.Guest;notice="Local model saved.";}
-                catch(Exception){notice="Model not ready. Wait for the interview and try again.";}
-            }
-            Text(24,267,510,"During an interview, save the current model here. Sandbox starts once with the selected model and skips campaign saves. Restart to enter it. Return to the main menu to resume regular play.",Soft,104);
+            StartOptions();
         }else{
             bool swap=!room.Busy&&!room.Story.InJob&&Command==null;
             if(Press(24,215,164,"Save favorite",false,InOffice))Request("keep");
@@ -56,11 +123,7 @@ internal sealed partial class StudioPanel {
             Text(24,264,510,$"Current   ·   {Current?.Name??"Waiting"}    /    {PlayerRole}",Accent);
             Text(24,300,510,Hint(),Color.white,68);
             Text(24,374,510,room.Outcome??"Campaign saves are paused until you return to the main menu.",Alert,37);
-        }
-        bool queued=room.NextSandbox;
-        if(Press(24,424,510,queued?"Cancel sandbox on next launch":"Use sandbox on next launch",queued,queued||guest!=null)){
-            try{room.QueueSandbox(!queued,guest);notice=queued?"Regular game selected.":"Sandbox queued for one launch. Campaign saves will pause.";}
-            catch(Exception){notice="Unable to update sandbox settings.";}
+            if(Press(24,424,510,"Leave sandbox for main menu",false,room.CanChangeSession))SessionButton("exit");
         }
     }
     void Roleplay(){

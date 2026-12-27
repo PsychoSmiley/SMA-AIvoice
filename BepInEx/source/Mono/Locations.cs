@@ -12,6 +12,7 @@ namespace StudioVoice;
 internal static class Locations {
     const string Prefix="visitOffice";
     public static int Office { get; private set; }=StartOffice();
+    public static void StartAt(int office){if(office>=0&&office<=4)Office=office;}
     public static bool HasMirror=>Office==4;
     static int StartOffice(){
         var value=Environment.GetEnvironmentVariable("STUDIO_OFFICE");

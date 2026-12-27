@@ -62,6 +62,10 @@ internal sealed class JobLevels {
         return action!=null&&available.TryGetValue(action,out var job)?job:null;
     }
     public void Queue(JobCatalog.Job target){Queued=target.Action;}
+    public void QueueLaunch(string route,int level){
+        Queued=JobCatalog.ActionFor(route,level);
+    }
+    public int PreferredLevel(string route)=>preferred.TryGetValue(route,out int n)?n:1;
     public void Cancel(){Queued=remember=null;}
     public void Starting(string action){
         if(action==Queued)remember=Queued;

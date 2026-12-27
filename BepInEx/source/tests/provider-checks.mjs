@@ -7,6 +7,11 @@ const state={...demoState}
 const prompt=duplexConfig(state,config(state))
 assert.equal(prompt.tools[0].name,"stage")
 assert.equal(simpleDirection("Would you please sit down?"),"sitOnGround")
+assert.equal(simpleDirection("Turn around."),"turnAround")
+assert.equal(simpleDirection("Could you turn left?"),"turnLeft")
+assert.equal(simpleDirection("Cross your arms, please."),"crossArms")
+assert(!simpleDirection("Don't turn around."))
+assert(!simpleDirection("Turn left or right?"))
 for(const t of ["don't wave","if I say wave","wave or sit down","please wave, actually stop"])assert(!simpleDirection(t))
 const wait=ms=>new Promise(r=>setTimeout(r,ms))
 const performed=[]

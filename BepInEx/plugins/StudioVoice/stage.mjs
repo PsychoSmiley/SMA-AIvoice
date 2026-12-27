@@ -35,6 +35,9 @@ const movement=new Map([
   ["wave","wave"],["wave at me","wave"],["make a peace sign","peace"],["show me a peace sign","peace"],
   ["stand","stand"],["stand up","stand"],["sit","sitOnGround"],["sit down","sitOnGround"],["kneel","kneel"],
   ["look left","lookLeft"],["look right","lookRight"],["look up","lookUp"],["look down","lookDown"],
+  ["turn around","turnAround"],["turn left","turnLeft"],["turn right","turnRight"],
+  ["cross your arms","crossArms"],["put your hand on your waist","handWaist"],
+  ["look over your left shoulder","overShoulderL"],["look over your right shoulder","overShoulderR"],
   ["step left","stepLeft"],["step right","stepRight"],["step back","stepBack"],["step forward","stepForward"]
 ])
 export function simpleDirection(text){

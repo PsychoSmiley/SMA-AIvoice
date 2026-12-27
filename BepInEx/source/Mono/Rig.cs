@@ -120,7 +120,8 @@ internal sealed class Rig {
         }
         for(int i=1;i<=4;i++){
             bool fold=gesture=="fist"||gesture=="grip"||gesture=="point"&&i>1||gesture=="peace"&&i>2;
-            float spread=gesture=="peace"?(i==1?-12:i==2?10:0):gesture=="flatPalm"?0:4*(i-2);
+            // Positive rotation about the palm normal points toward the index.
+            float spread=gesture=="peace"?(i==1?14:i==2?-12:0):gesture=="flatPalm"?0:4*(2-i);
             float curl=fold?55:gesture=="pinch"&&i==1?42:0;
             var up=Quaternion.AngleAxis(spread,palm)*Vector3.up;
             var hinge=Vector3.Cross(up,palm);
@@ -145,6 +146,9 @@ internal sealed class Rig {
         if(!available||weight<.96f){framed=shape=false;return;}
         framed=Visible(hand)&&Visible(fingers[1,2])&&Visible(fingers[2,2]);
         float Bend(int i)=>Vector3.Angle(fingers[i,1].position-fingers[i,0].position,fingers[i,2].position-fingers[i,1].position);
-        shape=Bend(1)<36&&Bend(2)<36&&Bend(3)>40&&Vector3.Angle(fingers[1,2].position-fingers[1,0].position,fingers[2,2].position-fingers[2,0].position)>8;
+        var separation=fingers[1,0].position-fingers[2,0].position;
+        var tips=fingers[1,2].position-fingers[2,2].position;
+        shape=Bend(1)<36&&Bend(2)<36&&Bend(3)>40&&Vector3.Dot(tips,separation)>separation.sqrMagnitude&&
+            Vector3.Angle(fingers[1,2].position-fingers[1,0].position,fingers[2,2].position-fingers[2,0].position)>8;
     }
 }

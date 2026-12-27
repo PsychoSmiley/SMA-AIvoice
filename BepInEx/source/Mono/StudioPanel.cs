@@ -161,7 +161,7 @@ internal sealed partial class StudioPanel:MonoBehaviour {
     }
     public void Close(){
         if(!Open)return;
-        Open=false;key=null;notice=null;
+        Open=false;key=null;notice=null;sessionOp=null;
         video=Pending?.video??status.video;
         Select(Pending?.provider??status.provider);
         remember=stored=VoiceKeys.Stored(provider);

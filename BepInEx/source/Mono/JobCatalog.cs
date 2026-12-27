@@ -33,6 +33,15 @@ internal static class JobCatalog {
         ("goSpa","spa","tvalle.jobs.spa"),("goShoot","photoshoot","tvalle.jobs.photoshoot")
     };
     public static bool Ready=>AsyncSingleton<JobsManager>.instanceInitiated&&AsyncSingleton<JobsGetter>.instanceInitiated;
+    public static int LevelCount(string route){
+        if(Ready){
+            foreach(var job in jobs)
+                if(route==job.location&&AsyncSingleton<JobsGetter>.instance.jobsDisponibles.TryGetValue(job.id,out var map))
+                    return map.levels.Count;
+        }
+        // The job database is loaded with the office. SMA 0.25 menu defaults.
+        return route switch{"hospital"=>8,"spa"=>3,"photoshoot"=>6,_=>0};
+    }
     public static bool IsRoute(string key){
         if(key==null)return false;
         foreach(var job in jobs)if(key.StartsWith(job.action,StringComparison.Ordinal))return true;

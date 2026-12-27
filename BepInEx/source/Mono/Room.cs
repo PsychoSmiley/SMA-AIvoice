@@ -24,32 +24,22 @@ using Assets.TValle.Pro.Entrevista.Runtime.Actividades.Loaders;
 using Assets.SingletonesAndSystemasGlobales.AbstractLayer.Globales;
 
 namespace StudioVoice;
-internal sealed class Room {
+internal sealed partial class Room {
     public static string Home=>Path.Combine(Paths.ConfigPath,"StudioVoice");
     public static string Module {get;set;}
     static string Folder=>Path.Combine(Home,"Guests");
     static string StartPath=>Path.Combine(Folder,"start.json");
-    static string Pending=>Path.Combine(Home,"sandbox.next");
     public bool Sandbox {get;private set;}
     public bool Exiting {get;private set;}
     static Room activeSandbox;
     Harmony sandboxHooks;
     readonly Dictionary<string,string> originalStrings=new();
     int? originalInterviewMode;
-    public bool NextSandbox {get;private set;}
     public string Favorite {get;private set;}
     void FavoriteGuest(string id){
         if(id==null||!Guests.ContainsKey(id))throw new InvalidOperationException();
         File.WriteAllText(StartPath,JsonConvert.SerializeObject(new{guest=id}));
         Favorite=id;
-    }
-    public void QueueSandbox(bool enable,string id=null){
-        if(enable){
-            FavoriteGuest(id);
-            File.WriteAllText(Pending,"One sandbox session. Campaign saving disabled.");
-        }
-        else File.Delete(Pending);
-        NextSandbox=enable;
     }
     const string Marker="StudioVoice-Local";
     static byte[] record;
@@ -58,7 +48,6 @@ internal sealed class Room {
     public string Note {get;private set;}="Waiting for the main menu";
     float readyAt,scan;
     bool started,entered,priorGuided;
-    readonly object[] favorites;
     // The interview loader clears unhired guests on exit. Preserve only actual
     // career answers for this visit, never create a new agreement on a map change.
     readonly Dictionary<string,Dictionary<string,string>> career=new();
@@ -85,11 +74,12 @@ internal sealed class Room {
     public bool Guided=Environment.GetEnvironmentVariable("STUDIO_ROLE")=="director";
     bool initiative=Environment.GetEnvironmentVariable("STUDIO_ROLE")!="manual";
     public Story Story {get;private set;}=new();
-    readonly JobLevels levels=new();
+    JobLevels levels=new();
     public JRaw JobMenu=>levels.Menu;
     public string Outcome=>outcome;
     public bool Busy=>!entered||Exiting||Story.Busy||Story.AutoStart||Story.Starting;
-    public bool CanSwitch=>switchEnabled;
+    public bool CanSwitch=>switchEnabled&&!Exiting&&!Busy&&!Loading&&
+        (!Story.InJob||Story.CanExit&&!OutfitTransfer.Loading(Activities.current));
     string outcome;
     void DialogueStarted(string path){
         if(!Story.InJob||path==null)return;
@@ -104,34 +94,38 @@ internal sealed class Room {
         StudioLog.Note("Job outcome",outcome);
     }
     public string LaunchAction=>levels.Launch(Story.AutoAction);
-    float refreshJobs;
+    float refreshJobs,prepareUntil;
     bool switchEnabled;
     bool CanSwitchLevel=>entered&&!Story.AutoStart&&!Story.Starting&&!Story.Busy&&
         (Story.InJob?Story.CanExit&&!OutfitTransfer.Loading(Activities.current):CanTravel);
     public void LaunchFailed(){
-        Story.AutoStart=false;levels.Cancel();
+        Story.AutoStart=false;levels.Cancel();prepareUntil=0;
         Note="Level unavailable. Choose a job from the office.";
     }
     readonly OutfitTransfer outfits=new();
     public bool CanTravel=>Sandbox&&Story.CanGo&&outfits.Ready(Activities.current,Guest);
     public void Preparing(){
+        if(prepareUntil==0)prepareUntil=Time.unscaledTime+20;
+        if(Time.unscaledTime>prepareUntil){
+            LaunchFailed();
+            Note="The outfit did not finish loading. Check clothing mods or choose another model.";
+            return;
+        }
         Note="Preparing "+Guests[Guest]+" · waiting for clothing to finish loading";
     }
     public bool Lead=>!Story.InJob&&!Story.Native&&!Guided&&initiative;
     public bool Strict=true;
     public int Consent=-1;
-    public object Report=>!Sandbox||Exiting?null:new{mono=true,room=Story.Location,level=Story.Level,jobs=levels.Menu,outcome,canSwitchLevel=switchEnabled,
-        busy=Busy,note=Note,selected=Guest,
-        favorites,guided=Guided,lead=Lead,strict=Strict,consent=Consent};
     public bool Manage(string op){
         if(!Sandbox||Exiting||!entered||Story.Busy||string.IsNullOrEmpty(op))return false;
         if(op.StartsWith("level:",StringComparison.Ordinal)){
-            if(!CanSwitchLevel)return false;
+            if(!CanSwitch||!CanSwitchLevel)return false;
             if(!Story.InJob)levels.Refresh(Guest,!Story.Native);
             var target=levels.Resolve(op);
             if(target==null||target.Location==Story.Location&&target.Level+1==Story.Level)return false;
             if(Story.InJob){
                 if(!Story.Back())return false;
+                switchEnabled=false;
                 levels.Queue(target);
                 Note="Switching to "+target.Location+" level "+(target.Level+1);
                 return true;
@@ -154,7 +148,7 @@ internal sealed class Room {
             if(!CanTravel||!outfits.Commit(Activities.current,Guest)||!Story.Go(Guest,op)){
                 levels.Cancel();return false;
             }
-            levels.Starting(op);outcome=null;
+            levels.Starting(op);outcome=null;switchEnabled=false;prepareUntil=0;
             priorGuided=Guided;Guided=false;Note="Loading "+Story.Location;return true;
         }
         if(op=="keep"){
@@ -201,8 +195,10 @@ internal sealed class Room {
     }
     public Room(){
         Directory.CreateDirectory(Folder);
-        bool requested=Environment.GetEnvironmentVariable("AGENCY_SANDBOX")=="1"||File.Exists(Pending);
-        QueueSandbox(false);
+        // Consume an existing request from 1.4 only once. F9 never writes one.
+        var oldRequest=Path.Combine(Home,"sandbox.next");
+        bool requested=Environment.GetEnvironmentVariable("AGENCY_SANDBOX")=="1"||File.Exists(oldRequest);
+        if(File.Exists(oldRequest))File.Delete(oldRequest);
         foreach(string path in Directory.GetFiles(Folder,"*.json")){
             if(!Guid.TryParseExact(Path.GetFileNameWithoutExtension(path),"D",out var id))continue;
             try{
@@ -222,23 +218,41 @@ internal sealed class Room {
             Note=requested?"No saved models. Use F9 during an interview.":"Start an interview or a meeting";
             return;
         }
-        favorites=Guests.Select(p=>new{id=p.Key,name=p.Value}).ToArray();
-        Guest=Favorite??Guests.Keys.First();
-        // Validate the selected guest before touching the game's save or startup paths.
-        try{record=Portrait(Guest);}
+        string idToStart=Favorite??Guests.Keys.First();
+        try{StartSandbox(new Entry(idToStart,Environment.GetEnvironmentVariable("STUDIO_ROLE")??"studio",0,Locations.Office));}
         catch(Exception){
             Guest=null;Guided=false;Story.Native=true;Story.AutoStart=false;
             Note="Invalid model. Save it again in an interview.";return;
         }
+    }
+    void StartSandbox(Entry entry){
+        if(Sandbox||activeSandbox!=null)throw new InvalidOperationException("Sandbox already active.");
+        originalStrings.Clear();
+        originalInterviewMode=null;
         foreach(var name in new[]{"SelectedModelToMeet","SelectedModelToInterview"})
             originalStrings[name]=PlayerPrefs.HasKey(name)?PlayerPrefs.GetString(name):null;
         if(PlayerPrefs.HasKey("SelectedModelToInterviewMode"))
             originalInterviewMode=PlayerPrefs.GetInt("SelectedModelToInterviewMode");
+        levels=new JobLevels();
+        levels.QueueLaunch(entry.Route,entry.Level);
+        Guided=entry.Route=="director";
+        initiative=entry.Route!="manual";
+        Story=new Story{Native=entry.Route=="story",AutoStart=levels.Queued!=null||entry.Level==0&&JobCatalog.ActionFor(entry.Route,1)!=null};
         sandboxHooks=new Harmony("local.studio.voice.sandbox");
         try{InstallSandbox(sandboxHooks);}
-        catch{sandboxHooks.UnpatchSelf();record=null;Lines.Guided=null;Lines.Started=null;throw;}
+        catch{
+            sandboxHooks.UnpatchSelf();Lines.Guided=null;Lines.Started=null;
+            Guided=false;Story.Native=true;Story.AutoStart=false;
+            throw;
+        }
+        Locations.StartAt(entry.Office);
+        started=entered=Exiting=priorGuided=switchEnabled=false;
+        readyAt=scan=refreshJobs=prepareUntil=0;outcome=null;Strict=true;Consent=-1;
+        Guest=entry.Id;record=entry.Portrait;
         activeSandbox=this;
         Sandbox=true;
+        Note="Opening sandbox with "+Guests[Guest];
+        Debug.Log("StudioVoice starting sandbox · "+entry.Route+" "+entry.Level);
     }
     void InstallSandbox(Harmony h){
         // The initial menu is visible briefly while the game's loaders warm up.
@@ -283,9 +297,16 @@ internal sealed class Room {
     // GoBackToMainMenuHandler unloads the old scenes and calls ResetLoadedMemoria
     // before loading MainMenu. Keep the save guards installed until that point.
     public void ReturnedToMenu(){
-        Guest=null;entered=false;
+        Guest=null;entered=Exiting=false;
         Note="Start an interview or a meeting";
-        if(!Sandbox)return;
+        if(!Sandbox){
+            if(pendingEntry!=null){
+                var entry=pendingEntry;pendingEntry=null;
+                try{StartSandbox(entry);}
+                catch(Exception e){Note="Could not start sandbox.";Debug.LogWarning("StudioVoice start "+e.GetType().Name);}
+            }
+            return;
+        }
         RestoreSelections();
         activeSandbox=null;record=null;Sandbox=Exiting=Guided=false;
         Lines.Guided=null;Lines.Started=null;
@@ -322,6 +343,8 @@ internal sealed class Room {
         ["m_id"]=id,["m_data"]=new JObject{["keys"]=new JArray(),["values"]=new JArray()},["m_children"]=new JArray(child)};
     internal static byte[] Portrait(string id){
         var json=JObject.Parse(File.ReadAllText(Path.Combine(Folder,Guid.Parse(id).ToString()+".json")));
+        if((string)json["id"]!=id||(int?)json["age"] is not int age||age<18||age>=110)
+            throw new InvalidDataException("Invalid guest.");
         var n=(JArray)json["nodes"];var root=Node("root",Node("NPC",n[0]));
         ((JArray)root["m_children"]).Add(Node("AparienciaFisica",n[1]));
         ((JArray)root["m_children"]).Add(Node("Personalidad",n[2]));
@@ -373,9 +396,7 @@ internal sealed class Room {
             return;
         }
         scan=now+.5f;
-        var panel=U.FindObjectOfType<PanelMainMenu>();if(!panel)return;
-        if(readyAt==0){readyAt=now+2;return;}
-        if(now<readyAt)return;
+        var panel=U.FindObjectOfType<PanelMainMenu>();if(!panel||Loading)return;
         started=true;Note="Loading "+Guests[Guest];
         Debug.Log("StudioVoice loading single-model room");
         var starter=(PanelNewGameMenu)AccessTools.Field(typeof(PanelMainMenu),"m_PanelNewGameMenu").GetValue(panel);

@@ -65,6 +65,7 @@ public sealed class Runtime:MonoBehaviour {
         panel.Command=null;panel.Close();
         Lines.ClearScene();
         try{Leave();}finally{room?.ReturnedToMenu();}
+        if(room!=null)panel.RefreshEntry();
         nextScan=0;
     }
     void Update(){
@@ -83,6 +84,11 @@ public sealed class Runtime:MonoBehaviour {
             if(actor!=null&&(!actor.Present||actor.Identity!=room.Guest||(!room.Sandbox&&!panel.Live&&!panel.Open)))Leave();
             if(room.Sandbox||panel.Live)actor?.Update();
             if(room.Sandbox||panel.Live||panel.Open)Bind(now);
+            if(panel.ChangeSession()){
+                panel.Command=null;panel.Close();
+                Lines.ClearScene();Leave();nextScan=now+1;
+                return;
+            }
             if(panel.Command!=null){
                 var op=panel.Command;panel.Command=null;
                 if(panel.AcceptCommand(actor)){
