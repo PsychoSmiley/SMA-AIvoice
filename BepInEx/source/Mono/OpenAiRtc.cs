@@ -39,7 +39,7 @@ internal sealed class OpenAiRtc : IDisposable {
     volatile bool ready,closed;
     public OpenAiRtc(string key,JObject config,Action<JObject> receive,Action<string> failure,Action<byte[]> play){
         this.key=key;
-        this.config=(JObject)config.DeepClone();
+        this.config=(JObject)config.DeepClone();this.config["model"]=Models.Id("gpt");
         this.receive=receive;
         this.failure=failure;
         this.play=play;

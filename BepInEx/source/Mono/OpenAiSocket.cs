@@ -8,7 +8,7 @@ internal sealed class OpenAiSocket : IVoiceWire {
     public Uri Endpoint=>new("wss://api.openai.com/v1/live/sessions");
     public JObject Start(JObject config){
         var session=(JObject)config.DeepClone();
-        session["model"]="gpt-live-1.2";
+        session["model"]=Models.Id("gpt");
         session["store"]=false;
         session["delegation"]=new JObject{["type"]="client"};
         var audio=session["audio"] as JObject??new JObject();

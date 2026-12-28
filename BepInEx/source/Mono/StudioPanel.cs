@@ -36,7 +36,7 @@ internal sealed partial class StudioPanel:MonoBehaviour {
     public Actor Current;
     public sealed class Change {
         public int revision,speakerTest,repeatRequest,volume;
-        public string provider,key,output;
+        public string provider,key,output,search;
         public bool enabled,logging,video,clear,free,turns;
         public double limit;
     }
@@ -60,7 +60,7 @@ internal sealed partial class StudioPanel:MonoBehaviour {
     string Preferences=>Path.Combine(Room.Home,"voice.txt");
     public void Attach(Room active,ModelView modelView){
         room=active;view=modelView;hintUntil=Time.unscaledTime+8;
-        RestoreAudio();
+        RestoreAudio();Models.Load();
         if(!File.Exists(Preferences))return;
         try{
             var fields=File.ReadAllLines(Preferences);
@@ -77,7 +77,7 @@ internal sealed partial class StudioPanel:MonoBehaviour {
     void Submit(string provider,bool enabled,bool video,double limit,bool logging,string key=null,bool clear=false){
         stopping=!enabled;
         Pending=new Change{revision=++revision,provider=provider,enabled=enabled,video=video,limit=limit,
-            logging=logging,key=key,clear=clear,free=freeKey,turns=liveOne,volume=voiceVolume,output=voiceOutput,
+            logging=logging,key=key,clear=clear,free=freeKey,turns=liveOne,search=modelSearch,volume=voiceVolume,output=voiceOutput,
             speakerTest=speakerTest,repeatRequest=repeatRequest};
     }
     public void Accept(Status incoming){
@@ -175,7 +175,7 @@ internal sealed partial class StudioPanel:MonoBehaviour {
         if(!Open)return;
         Open=false;key=null;notice=null;sessionOp=null;
         video=Pending?.video??status.video;
-        liveOne=Pending?.turns??status.turns;
+        liveOne=Pending?.turns??status.turns;choosing=false;
         Select(Pending?.provider??status.provider);
         remember=stored=VoiceKeys.Stored(provider);
         limit=(Pending?.limit??status.limit).ToString(CultureInfo.InvariantCulture);

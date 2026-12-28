@@ -39,6 +39,13 @@ internal sealed class NativeSession : IDisposable {
     // Duplex allows a few free calls a day. Continue on Live 1 when they run out.
     bool standIn;
     bool Turns=>Gemini&&(status.turns||standIn);
+    string VoiceRole=>!Gemini?"gpt":Turns?"live":"duplex";
+    int models;
+    async Task Find(StudioPanel panel,string provider,string key){
+        string[] ids=null;
+        try{ids=await Models.Voices(provider=="gemini",key);}catch(Exception){}
+        panel.VoicesFound(provider,ids,"Couldn't list the provider's models. Check the key and connection.");
+    }
 
     public NativeSession(GameObject owner,Action<string> cue,Action<string> body,Func<JObject,string> action){
         strip=body;
@@ -60,7 +67,9 @@ internal sealed class NativeSession : IDisposable {
     }
     const string StandIn="Duplex has no free calls left today. Using Gemini Live 1.";
     void Lost(string reason){
-        if(!Gemini||!reason.Contains("quota")){Fail(reason);return;}
+        if(!Gemini||!reason.Contains("quota")){
+            Fail(Models.Custom(VoiceRole)?reason+" Model "+Models.Id(VoiceRole)+" may not exist. Pick the default in F9 > Voice > Model.":reason);return;
+        }
         if(Turns){Fail("No free Gemini calls left on this key today. They return at midnight Pacific time.");return;}
         trace.Write("Voice",StandIn);
         standIn=true;Leave();status.error=StandIn;
@@ -75,13 +84,14 @@ internal sealed class NativeSession : IDisposable {
         string provider=change.provider;
         if(provider!="openai"&&provider!="gemini"){Fail("Unknown voice provider.");return;}
         if(!status.enabled||change.turns!=status.turns)standIn=false;
-        bool reset=provider!=status.provider||change.turns!=status.turns||change.video!=status.video||!change.enabled||change.clear;
+        bool reset=models!=Models.Revision||provider!=status.provider||change.turns!=status.turns||change.video!=status.video||!change.enabled||change.clear;
         if(change.clear)keys.Remove(provider);
         else if(!string.IsNullOrEmpty(change.key)){
             if(!VoiceKeys.Valid(change.key,provider)){Fail("Invalid project key.");return;}
             if(!keys.TryGetValue(provider,out var prior)||prior!=change.key)reset=true;
             keys[provider]=change.key;
         }
+        models=Models.Revision;
         if(reset)Leave();
         status.provider=provider;status.configured=keys.ContainsKey(provider);
         status.free=meter.Free=change.free;meter.Select(provider=="gemini");
@@ -124,7 +134,7 @@ internal sealed class NativeSession : IDisposable {
         cancel=new CancellationTokenSource();
         worker=new ConversationWorker(Room.Module);
         worker.Post(new{type="start",state,provider=status.provider,turns=Turns,video=status.video,practice=Recall()});
-        trace.Write("Session",new{status.provider,model=Gemini?Turns?"live-1":"duplex-1":"gpt-live-1.2",status.video});
+        trace.Write("Session",new{status.provider,model=Models.Id(VoiceRole),status.video});
     }
     void Connect(JObject config){
         if(transport!=null||worker==null)return;
@@ -203,7 +213,10 @@ internal sealed class NativeSession : IDisposable {
     }
     public void Tick(StudioPanel panel,Actor actor,object scene,float now){
         try{
-            Configure(panel.Pending);
+            var change=panel.Pending;
+            bool fresh=change!=null&&change.revision>status.revision;
+            Configure(change);
+            if(fresh&&change.search!=null&&keys.TryGetValue(status.provider,out var lookup))_=Find(panel,change.search,lookup);
             if(worker!=null&&(!status.enabled||actor?.Id!=actorId))Leave();
             if(status.enabled&&meter.Exhausted)Fail(meter.Reached);
             if(status.enabled&&scene!=null&&actor!=null){

@@ -48,12 +48,12 @@ internal sealed class VoiceMeter : IDisposable {
         const double reserved=.005;
         if(!Free&&Limit-Spent-held<reserved)throw new InvalidOperationException("Insufficient allowance for director.");
         var data=new JObject{
-            ["model"]=body["model"],["store"]=false,
+            ["model"]=Models.Id("gemini-actions"),["store"]=false,
             ["system_instruction"]=body["input"]?[0]?["content"]?[0]?["text"],["input"]=body["input"]?[1]?["content"],
             ["generation_config"]=new JObject{["thinking_level"]="minimal",["max_output_tokens"]=300},
             ["response_format"]=new JObject{["type"]="text",["mime_type"]="application/json",["schema"]=body["text"]?["format"]?["schema"]}
-        }.ToString(Newtonsoft.Json.Formatting.None);
-        if((string)body["model"]!="gemini-3.5-flash-lite"||Encoding.UTF8.GetByteCount(data)>18000)
+        };
+        if((string)body["model"]!=Models.Default("gemini-actions")||Encoding.UTF8.GetByteCount(data.ToString(Newtonsoft.Json.Formatting.None))>18000)
             throw new InvalidOperationException("Director request outside allowed bounds.");
         var start=Stopwatch.StartNew();
         double actual=0;held+=reserved;
@@ -63,8 +63,13 @@ internal sealed class VoiceMeter : IDisposable {
             for(int attempt=0;;attempt++){
                 using var request=new HttpRequestMessage(HttpMethod.Post,"https://generativelanguage.googleapis.com/v1beta/interactions");
                 request.Headers.Add("x-goog-api-key",key);
-                request.Content=new StringContent(data,Encoding.UTF8,"application/json");
+                request.Content=new StringContent(data.ToString(Newtonsoft.Json.Formatting.None),Encoding.UTF8,"application/json");
                 using var response=await http.SendAsync(request,limit.Token);
+                // A retired helper is replaced by the newest one of its kind. Others may not take a thinking level.
+                if((int)response.StatusCode==404&&attempt==0&&await Models.Newest("gemini-actions",key) is string next){
+                    Models.Set("gemini-actions",next);data["model"]=next;continue;
+                }
+                if((int)response.StatusCode==400&&((JObject)data["generation_config"]).Remove("thinking_level"))continue;
                 if((int)response.StatusCode==503&&attempt==0){await Task.Delay(250,limit.Token);continue;}
                 if(!response.IsSuccessStatusCode)throw new InvalidOperationException("Director HTTP "+(int)response.StatusCode);
                 var result=JObject.Parse(await response.Content.ReadAsStringAsync());
@@ -81,9 +86,10 @@ internal sealed class VoiceMeter : IDisposable {
         if(gemini)return await Gemini(body,key,cancel);
         var model=(string)body["model"];
         var max=Count(body,"max_output_tokens");
-        bool astra=model=="gpt-6.3-astra";
+        bool astra=model==Models.Default("gpt-actions");
+        body["model"]=Models.Resolve(model);
         var data=body.ToString(Newtonsoft.Json.Formatting.None);
-        if((!astra&&model!="gpt-6-luna")||max<1||max>900||Encoding.UTF8.GetByteCount(data)>16000||
+        if((!astra&&model!=Models.Default("gpt-quick"))||max<1||max>900||Encoding.UTF8.GetByteCount(data)>16000||
            body["tools"]!=null||body["background"]!=null||body["stream"]!=null)
             throw new InvalidOperationException("Director request outside allowed bounds.");
         double reserved=(17000*(astra?10:.125)+max*(astra?40:.5))/1e6;

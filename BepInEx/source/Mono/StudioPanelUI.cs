@@ -24,7 +24,7 @@ internal sealed partial class StudioPanel {
     }
     bool Press(float x,float y,float width,string caption,bool selected=false,bool active=true){
         var rect=new Rect(x,y,width,34);
-        bool hover=active&&rect.Contains(Event.current.mousePosition);
+        bool hover=active&&GUI.enabled&&rect.Contains(Event.current.mousePosition);
         Fill(rect,selected?Accent:hover?Surface*1.35f:Surface);
         var color=selected?Ink:active?Color.white:Color.gray;
         button.normal.textColor=button.hover.textColor=button.active.textColor=color;
@@ -98,9 +98,11 @@ internal sealed partial class StudioPanel {
             Paste(GUIUtility.systemCopyBuffer);
             e.Use();
         }
-        if(Press(24,121,164,"Gemini Duplex 1",gemini&&!liveOne)){Select("gemini");liveOne=false;}
-        if(Press(197,121,164,"Gemini Live 1",gemini&&liveOne)){Select("gemini");liveOne=true;}
-        if(Press(370,121,164,"GPT-Live 1.2",!gemini))Select("openai");
+        bool menu=choosing;
+        GUI.enabled=!menu;
+        if(Press(24,121,164,Models.Label("duplex"),gemini&&!liveOne)){Select("gemini");liveOne=false;}
+        if(Press(197,121,164,Models.Label("live"),gemini&&liveOne)){Select("gemini");liveOne=true;}
+        if(Press(370,121,164,Models.Label("gpt"),!gemini))Select("openai");
         string keyState=key!=null?"••••••••   New key":stored?"••••••••   Stored key":
             status.configured&&status.provider==provider?"••••••••   Key ready":"Project API key";
         Text(24,173,225,keyState,Color.white);
@@ -120,15 +122,17 @@ internal sealed partial class StudioPanel {
             if(Press(24,305,248,freeKey?"Free Google key  ·  On":"Free Google key  ·  Off",freeKey,Pending==null))ToggleFree();
             Text(283,305,251,"Turn on if your key has no billing. The limit is then ignored.",Soft,49);
         }else Text(24,303,510,"Approximate cap for this game run. Set 0 to block voice. Saved keys use Windows account protection.",Soft,49);
-        Text(24,352,510,"Pasting a key selects Google or OpenAI and starts voice with the active model. Mic, scene data and optional game video go to that provider. Charges may apply.",Soft,59);
+        ModelRow();
         bool ready=Online&&Pending==null;
         bool configured=stored||key!=null||status.configured&&status.provider==provider;
         if(Press(24,425,326,status.enabled?"Apply voice settings":configured?"Resume voice":"Paste a key to start",ready&&configured,ready&&configured))Apply();
         if(Press(359,425,175,"Stop voice",false,!stopping&&(status.enabled||Pending!=null))){
             Submit(status.provider,false,false,status.limit,status.logging);notice=null;
         }
+        GUI.enabled=true;
+        if(menu)ModelMenu();
     }
     void Tab(float x,float width,string name,int id){
-        if(Press(x,66,width,name,tab==id)){tab=id;notice=null;}
+        if(Press(x,66,width,name,tab==id)){tab=id;notice=null;choosing=false;}
     }
 }

@@ -13,7 +13,7 @@ internal sealed class GeminiSocket : IVoiceWire {
     public Uri Endpoint=>new("wss://generativelanguage.googleapis.com/v1beta/interactions/live");
     public JObject Start(JObject config){
         var settings=new JObject{
-            ["event_type"]="interaction.create",["model"]=turns?"gemini-live-1":"gemini-live-duplex-1",["store"]=false,
+            ["event_type"]="interaction.create",["model"]=Models.Id(turns?"live":"duplex"),["store"]=false,
             ["system_instruction"]=(string)config["instructions"]??"",
             ["generation_config"]=new JObject{
                 ["thinking_level"]="medium",
