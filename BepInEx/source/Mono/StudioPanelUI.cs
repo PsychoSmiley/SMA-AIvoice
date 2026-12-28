@@ -98,8 +98,9 @@ internal sealed partial class StudioPanel {
             Paste(GUIUtility.systemCopyBuffer);
             e.Use();
         }
-        if(Press(24,121,251,"Gemini Live Duplex 1",gemini))Select("gemini");
-        if(Press(283,121,251,"GPT-Live 1.2",!gemini))Select("openai");
+        if(Press(24,121,164,"Gemini Duplex 1",gemini&&!liveOne)){Select("gemini");liveOne=false;}
+        if(Press(197,121,164,"Gemini Live 1",gemini&&liveOne)){Select("gemini");liveOne=true;}
+        if(Press(370,121,164,"GPT-Live 1.2",!gemini))Select("openai");
         string keyState=key!=null?"••••••••   New key":stored?"••••••••   Stored key":
             status.configured&&status.provider==provider?"••••••••   Key ready":"Project API key";
         Text(24,173,225,keyState,Color.white);
@@ -114,8 +115,11 @@ internal sealed partial class StudioPanel {
         Text(24,263,178,"Session limit  ·  USD",Color.white);
         GUI.SetNextControlName("VoiceLimit");
         limit=GUI.TextField(new Rect(207,262,103,34),limit,9,entry);
-        Text(328,263,206,"Estimated  $"+status.spent.ToString("0.000"),Soft);
-        Text(24,303,510,"Approximate cap for this game run. Set 0 to block voice. Saved keys use Windows account protection.",Soft,49);
+        Text(328,263,206,gemini&&freeKey?"Free key, no cap":"Estimated  $"+status.spent.ToString("0.000"),Soft);
+        if(gemini){
+            if(Press(24,305,248,freeKey?"Free Google key  ·  On":"Free Google key  ·  Off",freeKey,Pending==null))ToggleFree();
+            Text(283,305,251,"Turn on if your key has no billing. The limit is then ignored.",Soft,49);
+        }else Text(24,303,510,"Approximate cap for this game run. Set 0 to block voice. Saved keys use Windows account protection.",Soft,49);
         Text(24,352,510,"Pasting a key selects Google or OpenAI and starts voice with the active model. Mic, scene data and optional game video go to that provider. Charges may apply.",Soft,59);
         bool ready=Online&&Pending==null;
         bool configured=stored||key!=null||status.configured&&status.provider==provider;

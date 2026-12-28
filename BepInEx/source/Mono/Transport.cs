@@ -46,7 +46,7 @@ internal sealed class VoiceTransport : IDisposable {
     string problem;
     string Label=>wire is GeminiSocket?"Gemini":"OpenAI";
 
-    public VoiceTransport(string provider,string key,JObject config,bool video,
+    public VoiceTransport(string provider,string key,JObject config,bool video,bool turns,
                           Action<JObject> receive,Action<string> failure,Action<byte[]> onPcm){
         this.receive=receive;
         this.failure=failure;
@@ -55,7 +55,7 @@ internal sealed class VoiceTransport : IDisposable {
         if(!VoiceKeys.Valid(key,provider))throw new ArgumentException("Expected a project key for the selected provider.");
         switch(provider){
             case "gemini":
-                wire=new GeminiSocket();
+                wire=new GeminiSocket(turns);
                 socket=new ClientWebSocket();
                 socket.Options.SetRequestHeader("x-goog-api-key",key);
                 break;

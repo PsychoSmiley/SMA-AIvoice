@@ -7,10 +7,13 @@ namespace StudioVoice;
 // https://aistudio.google.com/docs/live-api/live-interactions#wire-events
 internal sealed class GeminiSocket : IVoiceWire {
     readonly Dictionary<string,string> streams=new();
+    // Live 1 takes turns, but accepts text cues and calls its tool reliably.
+    readonly bool turns;
+    public GeminiSocket(bool turns=false){this.turns=turns;}
     public Uri Endpoint=>new("wss://generativelanguage.googleapis.com/v1beta/interactions/live");
     public JObject Start(JObject config){
         var settings=new JObject{
-            ["event_type"]="interaction.create",["model"]="gemini-live-duplex-1",["store"]=false,
+            ["event_type"]="interaction.create",["model"]=turns?"gemini-live-1":"gemini-live-duplex-1",["store"]=false,
             ["system_instruction"]=(string)config["instructions"]??"",
             ["generation_config"]=new JObject{
                 ["thinking_level"]="medium",
@@ -31,6 +34,8 @@ internal sealed class GeminiSocket : IVoiceWire {
         "session.close"=>new JObject{["event_type"]="interaction.complete"},
         "function_result"=>new JObject{["event_type"]="function_result",["call_id"]=data["call_id"],
             ["name"]=data["name"],["result"]=data["result"],["is_error"]=(bool?)data["is_error"]??false},
+        "session.input_text" when turns=>new JObject{["event_type"]="input",
+            ["content"]=new JArray(new JObject{["type"]="text",["text"]=data["text"]})},
         _=>null // Duplex does not accept text injections mid-call.
     };
     public JObject Event(JObject data,Action<byte[]> play){
@@ -41,6 +46,7 @@ internal sealed class GeminiSocket : IVoiceWire {
             case "interaction.connected": return new JObject{["type"]="session.started"};
             case "output.audio.append":
                 VoiceTransport.Decode(data["data"],play);return null;
+            case "output.interrupted":return new JObject{["type"]="session.interrupted"};
             case "output.transcript.start":
                 if(streams.Count>=128)streams.Clear();
                 if(id!=null)streams[id]=(string)data["source"]??"model";

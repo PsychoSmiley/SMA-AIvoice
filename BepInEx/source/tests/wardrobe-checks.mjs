@@ -47,4 +47,8 @@ const result={status:"completed",value:JSON.stringify({action:"native_Contact_98
 assert.equal(review(result,actor).action,"native_Contact_98")
 actor.actions=actor.actions.filter(k=>k!=="native_Contact_98")
 assert.equal(review(result,actor).action,"none")
+assert.equal(clothingIntent("Take off your lace choker.")?.key,"removeAccessory")
+assert.equal(clothingIntent("Take off your black leather jacket.")?.key,"removeJacket")
+assert.equal(clothingIntent("Please first remove your glasses.")?.key,"removeGlasses")
+for(const t of ["Not if it's cold. Take off your shirt.","Take off everything except your shoes","Take off your shirt and shoes"])assert.equal(clothingIntent(t),null,t)
 console.log("Passed wardrobe commands, cancellation, conditional order, amount checks, large menu and stale actions.")

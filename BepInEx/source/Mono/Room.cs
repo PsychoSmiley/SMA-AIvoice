@@ -7,6 +7,7 @@ using BepInEx;
 using Assets._ReusableScripts;
 using Assets._ReusableScripts.Globales;
 using HarmonyLib;
+using Assets.TValle.Pro.Entrevista.Runtime.Modelaje.DialogueSystem;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -32,6 +33,7 @@ internal sealed partial class Room {
     public bool Sandbox {get;private set;}
     public bool Exiting {get;private set;}
     static Room activeSandbox;
+    public float[] HeldMood;
     Harmony sandboxHooks;
     readonly Dictionary<string,string> originalStrings=new();
     int? originalInterviewMode;
@@ -276,7 +278,27 @@ internal sealed partial class Room {
             prefix:new HarmonyMethod(typeof(Room),nameof(ChooseRoom)));
         Lines.Guided=()=>entered&&(Guided||Lead);
         Lines.Started=DialogueStarted;
-        ModelSignals.Hook(h);Fatigue.Hook(h);Story.Hook(h);
+        ModelSignals.Hook(h);Fatigue.Hook(h);Story.Hook(h);UnlockLevels(h);
+        h.Patch(AccessTools.Method(typeof(Assets._ReusableScripts.UI.Modales.Globales.ModalWindow),"AcumularErrores",new[]{typeof(string),typeof(UnityEngine.Object)}),
+            prefix:new HarmonyMethod(typeof(Room),nameof(LogMissingScript)));
+    }
+    // Wheel options that need campaign job levels. She keeps her own preferences and
+    // the campaign keeps its rules.
+    static void UnlockLevels(Harmony h){
+        foreach(var gate in new[]{typeof(ExpresionsIsGrayOut),typeof(MakeoverGrayOut),typeof(ServicingGrayOut),typeof(ForceChangeOutfitIsGrayOut),typeof(GetNakedGrayOut)})
+            h.Patch(AccessTools.PropertyGetter(gate,"isGreyOut"),prefix:new HarmonyMethod(typeof(Room),nameof(SkipLevel)));
+    }
+    static bool SkipLevel(object __instance,ref bool __result){
+        if(activeSandbox==null)return true;
+        __result=__instance is GetNakedGrayOut&&activeSandbox.Story.Location!="photoshoot";
+        return false;
+    }
+    // Some clothing mods target another game build. The item still loads without its
+    // extra script, so keep this out of the player's way.
+    static bool LogMissingScript(string __0){
+        if(activeSandbox==null||__0?.StartsWith("Could not load custom modding script",StringComparison.Ordinal)!=true)return true;
+        Debug.LogWarning("StudioVoice clothing mod made for another game build. "+__0);
+        return false;
     }
     static bool AllowCampaign()=>activeSandbox==null;
     static void BeginReturn(){

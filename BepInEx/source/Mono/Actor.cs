@@ -26,6 +26,9 @@ internal sealed class Actor {
     readonly SimpleFemaleNavigation nav;
     readonly InteraccionesBasicasDeFemale poses;
     readonly EmocionesFemeninas emotions;
+    float moodAt;
+    public float[] Mood=>Cheats.Read(emotions);
+    public void SetMood(float[] mood)=>Cheats.Write(emotions,mood);
     readonly Personalidad personality;
     readonly Rig rig;
     readonly SpeechFace speech;
@@ -360,6 +363,7 @@ internal sealed class Actor {
             }else if(previous>=0&&original.HasValue){consent.SetValueNextUpdate(original.Value);original=null;}
             previous=room.Consent;lastEdit=Time.unscaledTime;
         }
+        if(room.HeldMood!=null&&Time.unscaledTime>moodAt){moodAt=Time.unscaledTime+.4f;Cheats.Write(emotions,room.HeldMood);}
         if(endStep==0)return;
         if(Time.unscaledTime>=endStep||!Free||!Standing){Halt();return;}
         legs.Strafe(step.x,step.y,.65f);

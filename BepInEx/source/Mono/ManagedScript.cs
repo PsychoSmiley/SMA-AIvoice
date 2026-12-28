@@ -11,7 +11,7 @@ namespace StudioVoice;
 internal sealed class ManagedScript : IDisposable {
     static readonly string[] Modules={
         "native-session","conversation","controls","director","stage","room-actions",
-        "alex","initiative","reaction","story","shoot","turns","wardrobe"
+        "alex","initiative","reaction","story","shoot","turns","wardrobe","senses"
     };
     readonly Engine engine=new();
     readonly JsValue dispatch,pump;

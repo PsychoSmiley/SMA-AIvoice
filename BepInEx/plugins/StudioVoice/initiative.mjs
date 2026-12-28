@@ -1,7 +1,7 @@
 import {expression} from "./reaction.mjs"
 // The woman leads. Only her own pose or clothing changes on acceptance.
 // Physical interaction always belongs to the player and the native game.
-const yes=/^(?:(?:oh |well |um )?(?:yes|yeah|yep|sure|okay|ok|absolutely|please|go ahead|do it|of course|oui|vas-y|d'accord|i want to|i'd like that)(?: (?:um|yeah|please|right now|go ahead|do it|i want to|i can do that|you can|let's do it|s'il te plaît))*)$/
+const yes=/^(?:(?:oh |well |um )?(?:yes|yeah|yep|sure|okay|ok|absolutely|please|go ahead|go for it|do it|of course|definitely|sounds good|why not|you can|you may|oui|vas-y|d'accord|i want to|i'd like that)(?: (?:um|yeah|please|right now|go ahead|go for it|do it|i want to|i can do that|you can|let's do it|s'il te plaît))*)$/
 // Only complete replies to an identified invitation qualify. Keep conditions intact.
 function affirmative(text){
   const words=text.replace(/^(?:(?:oh|um|uh|yeah well) )+/,"")
@@ -25,6 +25,8 @@ const requests={
   partner:["ask directly if he wants to have sex with you",/\bsex\b|make love|sleep (?:with|together)|coucher|faire l'amour/],
   stand:["ask if he wants you to stand up",/stand|upright|debout|lève/],
   removeShoes:["ask to slip your shoes off",/shoes|boots|heels|barefoot|chaussures|pieds/],
+  removeGlasses:["ask to take your glasses off",/glasses|lunettes/],
+  removeAccessory:["ask to take your choker or jewellery off",/choker|necklace|bracelet|accessory|collier/],
   overShoulderL:["ask him to watch you look back over your shoulder",/shoulder|look back|épaule/],
   kneel:["ask whether he wants you to kneel",/kneel|knees|genoux/],
   lean:["invite him to watch you lean forward",/lean|bend|pench/],

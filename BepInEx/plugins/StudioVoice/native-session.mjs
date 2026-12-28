@@ -1,7 +1,8 @@
 import {Conversation,config} from "./conversation.mjs"
 import {duplexConfig} from "./stage.mjs"
+import {senses} from "./senses.mjs"
 
-let state,call,serial=0,frameAt=0,practice={},lastBrief
+let state,call,serial=0,frameAt=0,practice={},lastBrief,strip,stripAt=0
 const pending=new Map()
 const send=data=>outbound(JSON.stringify(data))
 const trace={note:(kind,value)=>send({type:"trace",kind,value}),flush(){}}
@@ -49,7 +50,7 @@ function close(){
   clearTimeout(call.fallback)
   clearTimeout(call.cueTimer)
   for(const [seq,job] of pending)settle(seq,"Session ended",job.type==="director"?"Closed":null)
-  call=null;state=null;lastBrief=null;frameAt=0
+  call=null;state=null;lastBrief=strip=null;frameAt=0
 }
 function begin(m){
   close()
@@ -60,9 +61,10 @@ function begin(m){
   call=new Conversation(()=>state,director,apply,learn)
   call.trace=trace
   call.gemini=m.provider==="gemini"
+  call.turns=call.gemini&&!!m.turns
   const prompt=config(state,call.shoot?.brief)
   if(!m.video)prompt.instructions+="\nCamera off. Use speech and current game facts only. Never imply that you can see."
-  send({type:"connect",config:call.gemini?duplexConfig(state,prompt):prompt})
+  send({type:"connect",config:call.gemini?duplexConfig(state,prompt,m.video,m.turns):prompt})
 }
 export function dispatch(json){
   const m=JSON.parse(json)
@@ -78,6 +80,10 @@ export function dispatch(json){
   if(m.type==="pulse"){
     if(m.playing)call.playingUntil=Date.now()+400
     call.pulse()
+    if(call.gemini&&Date.now()-stripAt>600){
+      const text=senses(call,state)
+      if(text!==strip){strip=text;stripAt=Date.now();send({type:"strip",text})}
+    }
     const shot=call.shoot?.display
     const brief=shot?[shot.status,shot.offer?.request,shot.activity,
       shot.takes!=null?shot.takes+" shots":"",shot.fee?"$"+shot.fee+" bonus":""].filter(Boolean).join(" / "):""

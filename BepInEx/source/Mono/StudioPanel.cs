@@ -22,6 +22,8 @@ internal sealed partial class StudioPanel:MonoBehaviour {
         public bool video {get;set;}
         public bool logging {get;set;}
         public double limit {get;set;}=1;
+        public bool free {get;set;}
+        public bool turns {get;set;}
         public double spent {get;set;}
         public string lastAction {get;set;}
         public string error {get;set;}
@@ -35,7 +37,7 @@ internal sealed partial class StudioPanel:MonoBehaviour {
     public sealed class Change {
         public int revision,speakerTest,repeatRequest,volume;
         public string provider,key,output;
-        public bool enabled,logging,video,clear;
+        public bool enabled,logging,video,clear,free,turns;
         public double limit;
     }
     public Change Pending {get;private set;}
@@ -54,7 +56,7 @@ internal sealed partial class StudioPanel:MonoBehaviour {
     Room room;
     ModelView view;
     string notice,key,guest,provider="gemini",limit="1";
-    bool remember,stored,video,stopping;
+    bool remember,stored,video,stopping,freeKey,liveOne;
     string Preferences=>Path.Combine(Room.Home,"voice.txt");
     public void Attach(Room active,ModelView modelView){
         room=active;view=modelView;hintUntil=Time.unscaledTime+8;
@@ -64,6 +66,8 @@ internal sealed partial class StudioPanel:MonoBehaviour {
             var fields=File.ReadAllLines(Preferences);
             provider=fields[0]=="openai"?"openai":"gemini";
             limit=fields[1];
+            freeKey=fields.Length>2&&fields[2]=="free";
+            liveOne=fields.Length>3&&fields[3]=="live-1";
             if(!ReadLimit(out var dollars)){limit="1";dollars=1;}
             stored=remember=VoiceKeys.Stored(provider);
             // Restoring a saved credential never starts capture.
@@ -73,7 +77,7 @@ internal sealed partial class StudioPanel:MonoBehaviour {
     void Submit(string provider,bool enabled,bool video,double limit,bool logging,string key=null,bool clear=false){
         stopping=!enabled;
         Pending=new Change{revision=++revision,provider=provider,enabled=enabled,video=video,limit=limit,
-            logging=logging,key=key,clear=clear,volume=voiceVolume,output=voiceOutput,
+            logging=logging,key=key,clear=clear,free=freeKey,turns=liveOne,volume=voiceVolume,output=voiceOutput,
             speakerTest=speakerTest,repeatRequest=repeatRequest};
     }
     public void Accept(Status incoming){
@@ -111,10 +115,18 @@ internal sealed partial class StudioPanel:MonoBehaviour {
             else if(key!=null)VoiceKeys.Save(provider,key);
             else if(value==null)RememberKey?.Invoke(provider);
             stored=VoiceKeys.Stored(provider);
-            File.WriteAllLines(Preferences,new[]{provider,dollars.ToString(CultureInfo.InvariantCulture)});
+            SavePreferences(dollars);
             Submit(provider,dollars>0,video,dollars,status.logging,value);
             key=null;notice=dollars==0?"Voice blocked by zero spending limit.":null;
         }catch(Exception){notice="Unable to update protected storage. Clear the saved key and try again.";}
+    }
+    void SavePreferences(double dollars)=>
+        File.WriteAllLines(Preferences,new[]{provider,dollars.ToString(CultureInfo.InvariantCulture),freeKey?"free":"",liveOne?"live-1":""});
+    void ToggleFree(){
+        freeKey=!freeKey;
+        try{SavePreferences(ReadLimit(out var dollars)?dollars:status.limit);}catch(IOException){}
+        Submit(status.provider,status.enabled,status.video,status.limit,status.logging);
+        notice=null;
     }
     void ClearKey(){
         key=null;remember=false;

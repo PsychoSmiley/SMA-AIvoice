@@ -23,13 +23,13 @@ public sealed class Runtime:MonoBehaviour {
         try{room=new Room();}
         catch(Exception e){panel.Problem="Unable to prepare room ("+e.GetType().Name+"). Check the game version and saved models.";return;}
         panel.Attach(room,view);
-        try{voice=new NativeSession(gameObject,lens.Cue,Execute);}
+        try{voice=new NativeSession(gameObject,lens.Cue,lens.Strip,Execute);}
         catch(Exception e){panel.Problem="Cannot initialize voice ("+e.GetType().Name+").";return;}
         panel.RememberKey=voice.RememberKey;
         Debug.Log("StudioVoice in-process runtime ready");
     }
     void Leave(){
-        ReplyPanel.Restore();
+        ReplyPanel.Restore();lens.Strip(null);
         voice?.Leave();
         var leaving=actor;
         actor=panel.Current=null;hasSnapshot=false;panel.ClearScene();

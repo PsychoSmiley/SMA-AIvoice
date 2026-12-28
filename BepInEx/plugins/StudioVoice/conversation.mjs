@@ -1,6 +1,7 @@
-import {runStage,stagePlan,stageCue} from "./stage.mjs"
+import {runStage,stagePlan,stageCue,directionFor} from "./stage.mjs"
 import {randomUUID} from "node:crypto"
 import {readFileSync} from "node:fs"
+import {remember} from "./senses.mjs"
 import {roomTick} from "./room-actions.mjs"
 import {alexIntent} from "./alex.mjs"
 import {Initiative} from "./initiative.mjs"
@@ -42,7 +43,12 @@ export function config(state,offer){
 export class Conversation {
   constructor(scene,budget,apply,learn=()=>false){
     this.learn=learn;this.handMode=false
-    this.scene=scene;this.budget=budget;this.apply=apply
+    this.scene=scene;this.budget=budget
+    this.apply=async(key,...rest)=>{
+      const before=scene(),label=before?.choices?.[key]||key,result=await apply(key,...rest)
+      if(before&&key!=="stop")remember(this,key,label,String(result),before)
+      return result
+    }
     this.key=randomUUID(); this.id=scene().id;this.events=[];this.ids=new Set()
     this.history="";this.current="";this.diary="";this.seen=0;this.generation=0;this.speech=0
     if(scene().lead)this.reactions=new Reactions(this)
@@ -52,7 +58,7 @@ export class Conversation {
   live(){return !this.done&&this.scene()?.id===this.id}
   append(content,delegation_id=null,type="thinking"){
     if(this.live()&&type==="commentary")this.trace?.note("Stage cue",content)
-    if(this.gemini)return stageCue(this,content,delegation_id)
+    if(this.gemini)return stageCue(this,content,delegation_id,type==="commentary")
     if(this.live())this.events.push({type:"session."+type+".append",event_id:randomUUID(),delegation_id,content})
   }
   event(e){
@@ -72,6 +78,8 @@ export class Conversation {
     if(e.type==="session.output_transcript.delta"){
       if(typeof e.delta!=="string"||!e.delta)return
       this.last=now
+      if(this.script)this.script.heard+=" "+e.delta
+      this.said=((now-(this.saidAt||0)<9000?this.said:"")+e.delta).slice(-700);this.saidAt=now
       this.history=(this.history+(this.who==="M"?"":"\nM: ")+e.delta).slice(-1600);this.who="M"
       this.shoot?.hear(e.delta)
       if(this.tracking>now){
@@ -113,6 +121,14 @@ export class Conversation {
   }
   async plan(id,retry,turn,raw,menu,reactionVersion){
     const {text,epoch,revision:replyRevision}=turn
+    // Gemini may still be preparing its own request. An unmatched fallback leaves the words for it.
+    const unclear=this.gemini&&!id&&!directionFor(text,raw)
+    if(unclear){
+      this.current=text;this.seen=0
+      // Live 1 calls its own tool within a few seconds. Duplex often never does.
+      await sleep(this.turns?4000:500)
+      if(!this.live()||this.generation!==epoch||this.seen===epoch||this.stopped)return
+    }
     const active=this.shoot
     const pendingLead=raw.lead&&!raw.line&&active?.status==="offered"&&active.brief?.asked&&
       (replyRevision===undefined||replyRevision===active.revision)
@@ -123,13 +139,22 @@ export class Conversation {
     const s={...raw,actions,brief:active?.brief}
     // Direct single inputs run on Luna. Astra handles interpretation, qualifications and advice.
     const short=/^(?:start visual practice\b.*|(?:please |can you )?(sit( down)?|kneel|stand( up)?|wave|make a peace sign|look (right|left|up|down)|step (right|left|back|forward))[ .!?]*)$/i.test(text.trim())
-    const body=request(s,this.diary+"\n"+this.history,text,short?"gpt-6-luna":"gpt-6.3-astra",short?"none":"low")
+    const body=request(s,this.diary+"\n"+this.history,text,this.gemini?"gemini-3.5-flash-lite":short?"gpt-6-luna":"gpt-6.3-astra",short?"none":"low")
     // Keep an incomplete turn intact if more words arrive while the director runs.
     this.current=text
     const offerRevision=active?.revision
     let r
-    try{r=this.gemini?stagePlan(this,id,text):await this.budget.respond(body)}
-    finally{if(this.generation===epoch)this.current=""}
+    try{r=this.gemini&&!unclear?stagePlan(this,id,text):await this.budget.respond(body)}
+    catch(e){
+      if(unclear)return
+      throw e
+    }finally{if(this.generation===epoch&&!unclear)this.current=""}
+    if(unclear){
+      // Her own request may have arrived meanwhile. Only one of them may act.
+      if(this.generation!==epoch||this.seen===epoch)return
+      if(review(r,s).action==="none")return
+      this.seen=epoch;this.current=""
+    }
     if(r.stats.ms)console.log("Director",body.model,r.stats.ms,"ms",r.stats.read,"cached tokens")
     if(!this.live())return
     if(this.generation!==epoch){
@@ -157,7 +182,7 @@ export class Conversation {
     if(!offerCurrent&&d.action!=="stop"&&d.action!=="none")return this.append("The suggestion changed during the reply. No action.",id)
     if(explicitAction(d.action))
       return this.append("Wait for the player to name the action directly. No change was made.",id,"commentary")
-    this.trace?.note("Director",{model:this.gemini?"gemini-live-duplex-1":body.model,stats:r.stats,action:d.action,followUp:d.followUp,hint:d.hint})
+    this.trace?.note("Director",{model:unclear?body.model:this.gemini?this.turns?"gemini-live-1":"gemini-live-duplex-1":body.model,stats:r.stats,action:d.action,followUp:d.followUp,hint:d.hint})
     if(raw.lead&&d.action!=="stop"){
       if(active.revision!==offerRevision){
         this.trace?.note("Director superseded",{offerRevision,current:active.revision})

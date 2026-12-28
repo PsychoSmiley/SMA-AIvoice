@@ -98,10 +98,12 @@ internal sealed partial class StudioPanel {
     void SandboxTab(){
         bool active=room.Sandbox;
         if(!active)sandboxPage=0;
-        if(Press(24,113,164,"Cast",sandboxPage==0)){sandboxPage=0;notice=null;}
-        if(Press(197,113,164,"Roleplay",sandboxPage==1,active)){sandboxPage=1;notice=null;}
-        if(Press(370,113,164,"Jobs",sandboxPage==2,active)){sandboxPage=2;notice=null;}
-        if(sandboxPage==1)Roleplay();
+        if(Press(24,113,121,"Cast",sandboxPage==0)){sandboxPage=0;notice=null;}
+        if(Press(154,113,121,"Roleplay",sandboxPage==1,active)){sandboxPage=1;notice=null;}
+        if(Press(284,113,121,"Jobs",sandboxPage==2,active)){sandboxPage=2;notice=null;}
+        if(Press(413,113,121,"Cheats",sandboxPage==3,active)){sandboxPage=3;notice=null;}
+        if(sandboxPage==3)CheatsPage();
+        else if(sandboxPage==1)Roleplay();
         else if(sandboxPage==2)JobsPage();
         else Cast(active);
     }

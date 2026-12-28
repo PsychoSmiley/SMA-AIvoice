@@ -163,6 +163,11 @@ export async function handleLocal(c,id,turn,raw,menu){
     c.trace?.note("Offer superseded",{replyRevision,current:active.revision})
     return c.append("That reply preceded the change of invitation. No action.",id)
   }
+  // She may have asked in words we did not track. Leave the yes for Gemini's own request.
+  if(c.gemini&&(quick==="ack"||quick==="agree"&&!active.offer?.asked)){
+    if(id)return needsDirector
+    c.current=text;c.seen=0;return
+  }
   if(quick!=null&&!raw.line){c.trace?.note("Offer response",quick);return active.handle(quick,id)}
 
   return needsDirector

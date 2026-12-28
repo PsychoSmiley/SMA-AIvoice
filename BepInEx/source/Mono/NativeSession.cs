@@ -18,7 +18,7 @@ internal sealed class NativeSession : IDisposable {
     readonly NativeSound sound;
     readonly Dictionary<string,string> keys=new();
     readonly ConcurrentQueue<Action> callbacks=new();
-    readonly Action<string> lens;
+    readonly Action<string> lens,strip;
     readonly Func<JObject,string> execute;
     VoiceTransport transport;
     ConversationWorker worker;
@@ -36,8 +36,12 @@ internal sealed class NativeSession : IDisposable {
         if(keys.TryGetValue(provider,out var key))VoiceKeys.Save(provider,key);
     }
     bool Gemini=>status.provider=="gemini";
+    // Duplex allows a few free calls a day. Continue on Live 1 when they run out.
+    bool standIn;
+    bool Turns=>Gemini&&(status.turns||standIn);
 
-    public NativeSession(GameObject owner,Action<string> cue,Func<JObject,string> action){
+    public NativeSession(GameObject owner,Action<string> cue,Action<string> body,Func<JObject,string> action){
+        strip=body;
         sound=new NativeSound(owner);lens=cue;execute=action;
     }
     public void Leave(){
@@ -54,6 +58,13 @@ internal sealed class NativeSession : IDisposable {
         status.connected=false;actorId=identity=actorName=null;
         status.brief=null;
     }
+    const string StandIn="Duplex has no free calls left today. Using Gemini Live 1.";
+    void Lost(string reason){
+        if(!Gemini||!reason.Contains("quota")){Fail(reason);return;}
+        if(Turns){Fail("No free Gemini calls left on this key today. They return at midnight Pacific time.");return;}
+        trace.Write("Voice",StandIn);
+        standIn=true;Leave();status.error=StandIn;
+    }
     void Fail(string reason){
         status.enabled=false;status.error=reason;
         trace.Write("Error",reason);Leave();
@@ -63,7 +74,8 @@ internal sealed class NativeSession : IDisposable {
         status.revision=change.revision;
         string provider=change.provider;
         if(provider!="openai"&&provider!="gemini"){Fail("Unknown voice provider.");return;}
-        bool reset=provider!=status.provider||change.video!=status.video||!change.enabled||change.clear;
+        if(!status.enabled||change.turns!=status.turns)standIn=false;
+        bool reset=provider!=status.provider||change.turns!=status.turns||change.video!=status.video||!change.enabled||change.clear;
         if(change.clear)keys.Remove(provider);
         else if(!string.IsNullOrEmpty(change.key)){
             if(!VoiceKeys.Valid(change.key,provider)){Fail("Invalid project key.");return;}
@@ -72,15 +84,17 @@ internal sealed class NativeSession : IDisposable {
         }
         if(reset)Leave();
         status.provider=provider;status.configured=keys.ContainsKey(provider);
+        status.free=meter.Free=change.free;meter.Select(provider=="gemini");
         status.limit=meter.Limit=change.limit>=0&&change.limit<=10000?change.limit:0;
         status.enabled=change.enabled&&status.configured;
-        status.video=change.video;status.error=null;
+        status.video=change.video;status.turns=change.turns;
+        status.error=standIn?StandIn:null;
         trace.Enable(change.logging);
         sound.Settings(change.volume,change.output);
         if(change.speakerTest!=speakerTest){speakerTest=change.speakerTest;sound.Test();}
         if(change.repeatRequest!=repeat){repeat=change.repeatRequest;if(Connected)sound.Repeat();}
         if(change.enabled&&!status.configured)Fail("Paste a project key.");
-        else if(status.enabled&&meter.Exhausted)Fail("Session limit reached.");
+        else if(status.enabled&&meter.Exhausted)Fail(VoiceMeter.Reached);
     }
     string MemoryFile=>Path.Combine(Room.Home,"hand-memory.ndjson");
     JToken Recall(){
@@ -109,8 +123,8 @@ internal sealed class NativeSession : IDisposable {
         status.lastAction=null;connectingSince=now;
         cancel=new CancellationTokenSource();
         worker=new ConversationWorker(Room.Module);
-        worker.Post(new{type="start",state,provider=status.provider,video=status.video,practice=Recall()});
-        trace.Write("Session",new{status.provider,status.video});
+        worker.Post(new{type="start",state,provider=status.provider,turns=Turns,video=status.video,practice=Recall()});
+        trace.Write("Session",new{status.provider,model=Gemini?Turns?"live-1":"duplex-1":"gpt-live-1.2",status.video});
     }
     void Connect(JObject config){
         if(transport!=null||worker==null)return;
@@ -123,11 +137,11 @@ internal sealed class NativeSession : IDisposable {
             }
             callbacks.Enqueue(()=>{if(worker==current)action();});
         }
-        var remote=new VoiceTransport(status.provider,keys[status.provider],config,status.video,
-            ev=>Queue(()=>Event(ev)),err=>Queue(()=>Fail(err)),
+        var remote=new VoiceTransport(status.provider,keys[status.provider],config,status.video,Turns,
+            ev=>Queue(()=>Event(ev)),err=>Queue(()=>Lost(err)),
             pcm=>Queue(()=>sound.Push(pcm)));
         transport=remote;
-        meter.Begin(Gemini,status.video);
+        meter.Begin(Gemini,status.video,Turns);
         _=remote.Run();
     }
     void Event(JObject ev){
@@ -151,8 +165,7 @@ internal sealed class NativeSession : IDisposable {
     async Task Respond(ConversationWorker current,JObject message){
         var seq=(int)message["seq"];
         try{
-            if(Gemini)throw new InvalidOperationException();
-            var result=await meter.Direct((JObject)message["body"],keys["openai"],cancel.Token);
+            var result=await meter.Direct((JObject)message["body"],keys[Gemini?"gemini":"openai"],Gemini,cancel.Token);
             if(worker==current)current.Post(new{type="result",seq,result});
         }catch(Exception e){
             if(worker!=current)return;
@@ -165,6 +178,7 @@ internal sealed class NativeSession : IDisposable {
             case "connect":Connect((JObject)m["config"]);break;
             case "send":transport?.Send((JObject)m["event"]);break;
             case "trace":trace.Write((string)m["kind"],m["value"]);break;
+            case "strip":strip((string)m["text"]);trace.Write("Body sense",m["text"]);break;
             case "practice":Remember(m["pose"]);break;
             case "brief":status.brief=(string)m["brief"];lens((string)m["lens"]);break;
             case "director":_ = Respond(worker,m);break;
@@ -191,7 +205,7 @@ internal sealed class NativeSession : IDisposable {
         try{
             Configure(panel.Pending);
             if(worker!=null&&(!status.enabled||actor?.Id!=actorId))Leave();
-            if(status.enabled&&meter.Exhausted)Fail("Session limit reached.");
+            if(status.enabled&&meter.Exhausted)Fail(VoiceMeter.Reached);
             if(status.enabled&&scene!=null&&actor!=null){
                 var data=JObject.FromObject(scene);
                 int age=(int?)data["age"]??0;
@@ -218,7 +232,8 @@ internal sealed class NativeSession : IDisposable {
                 worker.Post(new{type="pulse",playing=Lip>.04f});
             }
             for(int i=0;i<32&&worker!=null&&worker.TryRead(out var message);i++)Message(message);
-        }catch(Exception e){Fail("Voice stopped ("+e.GetType().Name+"). Check microphone, provider and connection.");}
+        }catch(InvalidOperationException e) when(e.Message==VoiceMeter.Reached){Fail(e.Message);}
+        catch(Exception e){Fail("Voice stopped ("+e.GetType().Name+"). Check microphone, provider and connection.");}
         finally{
             status.spent=meter.Spent;status.logging=trace.Enabled;status.traceError=trace.Failed;
             if(panel.TraceOpen)status.recent=trace.Recent;

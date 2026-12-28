@@ -39,7 +39,7 @@ export function exitRequest(text){
 }
 export function route(text){
   if(exitRequest(text))return "goOffice"
-  const t=clean(text).replace(/^(?:(?:hey|please|can we|could we|can you|lets|i want to|id like to|take me|go|travel|head|back|return|switch|start|visit|enter|to|the|a|au|va|aller|on va|allons) )+/,"").replace(/ please$/,"")
+  const t=clean(text).replace(/^(?:(?:hey|um|uh|so|okay|ok|now|please|can we|could we|can you|could you|lets|i want to|i want you to|id like to|use (?:the |this )?action(?: to)?|begin|native|take me|go|travel|head|back|return|switch|start|visit|enter|to|the|a|au|va|aller|on va|allons) )+/,"").replace(/ please$/,"")
   const office=t.match(/^(?:office|bureau) (?:(?:number|level|numero) )?(\w+)$/)
   if(office){
     const value=office[1]
@@ -196,6 +196,7 @@ export class StoryGuide {
     if(!s.line&&(now<(c.playingUntil||0)||now-c.speech<(c.current?.trim()?12000:1250)))return true
     this.last=token;this.lastRevision=revision;this.hasSpoken=true
     if(!s.line&&s.location==="photoshoot")this.introducedShoot=true
+    c.script={say:ownLine(s),cue,at:now,heard:""}
     c.append(cue,null,"commentary")
     return true
   }
