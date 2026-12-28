@@ -21,7 +21,8 @@ internal sealed class VoiceMeter : IDisposable {
     // The player states that a Google key has no billing. OpenAI always keeps the cap.
     public bool Free {get;set;}
     bool gemini;
-    public const string Reached="The session limit stopped voice. Raise it, or turn on Free Google key if yours has no billing.";
+    public const string Limited="The session limit stopped voice. ";
+    public string Reached=>Limited+(gemini?"Raise it, or turn on Free Google key if yours has no billing.":"Raise it and press Resume voice.");
     public bool Exhausted=>Limit<=0||!(Free&&gemini)&&Limit-Spent-held<=rate*2;
     public void Select(bool gemini)=>this.gemini=gemini;
     public void Begin(bool gemini,bool video,bool turns=false){

@@ -94,7 +94,7 @@ internal sealed class NativeSession : IDisposable {
         if(change.speakerTest!=speakerTest){speakerTest=change.speakerTest;sound.Test();}
         if(change.repeatRequest!=repeat){repeat=change.repeatRequest;if(Connected)sound.Repeat();}
         if(change.enabled&&!status.configured)Fail("Paste a project key.");
-        else if(status.enabled&&meter.Exhausted)Fail(VoiceMeter.Reached);
+        else if(status.enabled&&meter.Exhausted)Fail(meter.Reached);
     }
     string MemoryFile=>Path.Combine(Room.Home,"hand-memory.ndjson");
     JToken Recall(){
@@ -205,7 +205,7 @@ internal sealed class NativeSession : IDisposable {
         try{
             Configure(panel.Pending);
             if(worker!=null&&(!status.enabled||actor?.Id!=actorId))Leave();
-            if(status.enabled&&meter.Exhausted)Fail(VoiceMeter.Reached);
+            if(status.enabled&&meter.Exhausted)Fail(meter.Reached);
             if(status.enabled&&scene!=null&&actor!=null){
                 var data=JObject.FromObject(scene);
                 int age=(int?)data["age"]??0;
@@ -232,7 +232,7 @@ internal sealed class NativeSession : IDisposable {
                 worker.Post(new{type="pulse",playing=Lip>.04f});
             }
             for(int i=0;i<32&&worker!=null&&worker.TryRead(out var message);i++)Message(message);
-        }catch(InvalidOperationException e) when(e.Message==VoiceMeter.Reached){Fail(e.Message);}
+        }catch(InvalidOperationException e) when(e.Message.StartsWith(VoiceMeter.Limited,StringComparison.Ordinal)){Fail(e.Message);}
         catch(Exception e){Fail("Voice stopped ("+e.GetType().Name+"). Check microphone, provider and connection.");}
         finally{
             status.spent=meter.Spent;status.logging=trace.Enabled;status.traceError=trace.Failed;
